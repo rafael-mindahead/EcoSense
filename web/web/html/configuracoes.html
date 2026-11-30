@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EcoSense | Configurações</title><link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="app-container">
+    <aside class="sidebar"><div class="logo-area"><div class="logo-icon" aria-hidden="true">ES</div><div><h1>EcoSense</h1><span>Monitoramento Ambiental</span></div></div><nav class="menu"></nav><div class="sidebar-footer"><p>Configuração dinâmica sem regravar firmware.</p></div></aside>
+    <main class="main-content">
+        <header class="topbar"><div><h2>Configurações </h2><p>Altere leitura, Wi-Fi, integração MQTT e energia diretamente no ESP32.</p></div></header>
+        <p id="message" role="status" aria-live="polite"></p>
+
+        <section class="content-grid">
+            <article class="panel">
+                <div class="panel-header"><div><h3>Leitura dos sensores</h3><p>Intervalo persistido em NVS.</p></div></div>
+                <form id="sample-form" class="form-grid"><div class="field"><label for="sample-ms">Intervalo (ms)</label><input id="sample-ms" type="number" min="5000" max="3600000" required></div><button class="btn btn-primary">Salvar intervalo</button></form>
+            </article>
+            <article class="panel">
+                <div class="panel-header"><div><h3>Wi-Fi</h3><p>Troca de rede sem regravação do firmware.</p></div></div>
+                <form id="wifi-form" class="form-grid"><div class="field"><label for="ssid">SSID</label><input id="ssid" required></div><div class="field"><label for="wifi-password">Senha</label><input id="wifi-password" type="password"></div><button class="btn btn-primary">Aplicar Wi-Fi</button></form>
+            </article>
+        </section>
+
+        <section class="content-grid">
+            <article class="panel">
+                <div class="panel-header"><div><h3>MQTT opcional</h3><p>Integração externa; não é necessária para o funcionamento local.</p></div></div>
+                <form id="mqtt-form" class="form-grid"><div class="field"><label for="mqtt-host">Host</label><input id="mqtt-host" required></div><button class="btn btn-primary">Salvar broker</button></form>
+            </article>
+            <article class="panel">
+                <div class="panel-header"><div><h3>Gerenciamento de energia</h3><p>Acione Light Sleep pela interface.</p></div></div>
+                <form id="sleep-form" class="form-grid"><div class="field"><label for="sleep-seconds">Duração (segundos)</label><input id="sleep-seconds" type="number" min="1" max="3600" value="10" required></div><button class="btn btn-primary">Entrar em Light Sleep</button></form>
+            </article>
+        </section>
+    </main>
+</div>
+<script type="module" src="/js/configuracoes.js"></script>
+</body>
+</html>
