@@ -34,24 +34,25 @@ function normalizeMeasurement(sample) {
 
     return {
         ...sample,
-        device_id: 1,
+        device_id: sample.device_id || 1,
         created_at: epoch > 0
             ? new Date(epoch * 1000).toISOString()
-            : null,
-        ens160_valid:
-            sample.ens160_valid ??
-            Number(sample.air_quality) >= 0
+            : null
     };
 }
 
+export function getStatus() {
+    return request("/api/status");
+}
+
 export async function getApiHealth() {
-    const status = await request("/api/status");
+    const status = await getStatus();
 
     return {
         service: "Servidor embarcado ESP32",
         status: status.wifi_connected || status.ap_active
             ? "online"
-            : "offline"
+            : "starting"
     };
 }
 
@@ -63,7 +64,9 @@ export async function getLatestMeasurement() {
 export async function getMeasurements(limit = 100) {
     const samples = await request("/api/sensors/history");
 
-    if (!Array.isArray(samples)) return [];
+    if (!Array.isArray(samples)) {
+        return [];
+    }
 
     return samples
         .map(normalizeMeasurement)
@@ -71,7 +74,7 @@ export async function getMeasurements(limit = 100) {
 }
 
 export async function getDevices() {
-    const status = await request("/api/status");
+    const status = await getStatus();
 
     return [{
         id: status.device_id || 1,
@@ -112,7 +115,9 @@ export async function getAlerts() {
 }
 
 export async function resolveAlert() {
-    throw new Error("Os logs do ESP32 não são removidos por esta interface.");
+    throw new Error(
+        "Os logs persistentes do ESP32 não são removidos pela interface."
+    );
 }
 
 export function controlFan(_deviceId, command) {
@@ -129,11 +134,46 @@ export function controlExhaust(_deviceId, command) {
     });
 }
 
-// Estas rotas existem no backend PHP, mas não na API local do ESP32.
+export function getPerformance() {
+    return request("/api/performance");
+}
+
+export function getConfig() {
+    return request("/api/config");
+}
+
+export function saveSensorInterval(intervalMs) {
+    return postForm("/api/config/sample", {
+        interval_ms: String(intervalMs)
+    });
+}
+
+export function saveWifi(ssid, password) {
+    return postForm("/api/config/wifi", {
+        ssid,
+        password
+    });
+}
+
+export function requestLightSleep(seconds) {
+    return postForm("/api/energy/light-sleep", {
+        seconds: String(seconds)
+    });
+}
+
+export function getLogsText() {
+    return request("/api/logs");
+}
+
+// Mantidas para não quebrar páginas antigas da interface.
 export async function getSensorLimits() {
-    throw new Error("Limites de sensores não estão disponíveis na API local do ESP32.");
+    throw new Error(
+        "Limites de sensores não estão disponíveis na API local do ESP32."
+    );
 }
 
 export async function saveSensorLimit() {
-    throw new Error("Limites de sensores não estão disponíveis na API local do ESP32.");
+    throw new Error(
+        "Limites de sensores não estão disponíveis na API local do ESP32."
+    );
 }
