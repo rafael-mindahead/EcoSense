@@ -15,6 +15,7 @@ A arquitetura principal do TDE é autônoma: **ESP32 + sensores + atuadores + in
 - 1x ESP32 WROOM-32 / ESP32 DevKit;
 - 1x DHT22 / AM2302 — temperatura e umidade;
 - 1x LDR — luminosidade;
+- 1x módulo ENS160 + AHT21 — qualidade do ar (I²C);
 - 2x módulos MOSFET D4184;
 - 2x coolers 12 V;
 - 1x fonte externa 12 V / 2 A;
@@ -22,21 +23,20 @@ A arquitetura principal do TDE é autônoma: **ESP32 + sensores + atuadores + in
 
 ### Sensor de qualidade do ar
 
-O **ENS160 + AHT21** está planejado para a montagem final, porém **ainda não está integrado ao firmware atual**.
+O **ENS160** é lido pelo firmware via **I²C**, com SDA no GPIO 32 e SCL no GPIO 33. O AHT21 do mesmo módulo não é lido. A validação no hardware físico está na seção 9.3.
 
-Não conecte o ENS160 ao GPIO 35. O ENS160 usa **I²C**, enquanto o firmware ainda mantém a entrada antiga de qualidade do ar como leitura analógica no GPIO 35.
-
-Para os testes atuais do requisito mínimo de sensores, **DHT22 + LDR já fornecem dois sensores físicos de entrada**.
+Para os testes do requisito mínimo de sensores, **DHT22 + LDR já fornecem dois sensores físicos de entrada**.
 
 ### Pinos usados pelo firmware atual
 
 | Componente | Pino |
 |---|---:|
 | DHT22 | GPIO 4 |
-| LDR | GPIO 34 |
-| Qualidade do ar analógica antiga | GPIO 35 |
-| D4184 / ventilador | GPIO 26 |
-| D4184 / exaustor | GPIO 27 |
+| LDR | GPIO 22 |
+| ENS160 / SDA (I²C) | GPIO 32 |
+| ENS160 / SCL (I²C) | GPIO 33 |
+| D4184 / ventilador | GPIO 19 |
+| D4184 / exaustor | GPIO 21 |
 | Interrupção de hardware | GPIO 0 |
 
 ---
@@ -46,7 +46,7 @@ Para os testes atuais do requisito mínimo de sensores, **DHT22 + LDR já fornec
 Antes de ligar o sistema:
 
 - os coolers de 12 V devem receber energia da **fonte externa de 12 V**, não do ESP32;
-- GPIO 26 e GPIO 27 devem fornecer apenas o **sinal lógico** aos módulos D4184;
+- GPIO 19 e GPIO 21 devem fornecer apenas o **sinal lógico** aos módulos D4184;
 - nunca aplique 12 V em um GPIO do ESP32;
 - confira a polaridade dos coolers e da fonte;
 - confira se a montagem possui o GND de referência conforme o esquema usado;
@@ -162,7 +162,7 @@ pio device list
 Depois grave:
 
 ```bash
-pio run -d esp32 --target upload
+pio run -d esp32 -e esp32dev --target upload
 ```
 
 Resultado esperado: upload concluído sem erro.
@@ -271,7 +271,7 @@ Se aparecer `N/A` continuamente, conferir alimentação, GPIO 4 e conexão do se
 Entrada atual:
 
 ```text
-GPIO 34
+GPIO 22
 ```
 
 ### Teste prático
@@ -294,7 +294,19 @@ Não é necessário que o valor seja expresso em lux; o teste atual é da leitur
 
 **Não marcar este teste como concluído ainda.**
 
-O ENS160 + AHT21 será integrado via I²C em uma etapa posterior. O firmware atual ainda não possui a implementação final desse módulo.
+A leitura I²C já está no firmware, mas o teste só pode ser concluído com o sensor físico conectado.
+
+```text
+SDA → GPIO 32
+SCL → GPIO 33
+```
+
+### Teste prático
+
+1. conecte o módulo com o ESP32 desligado e depois ligue (a detecção ocorre no boot);
+2. abra `/api/debug/i2c` e confirme `0x52` ou `0x53` na lista;
+3. abra `/api/sensors/latest` e confirme `ens160_valid: true`;
+4. aguarde o aquecimento do sensor e confirme `air_quality` entre 1 e 5.
 
 ---
 
@@ -312,7 +324,7 @@ Cada um é comandado por um D4184.
 Fluxo:
 
 ```text
-GPIO 26 → D4184 #1 → Cooler 12 V #1
+GPIO 19 → D4184 #1 → Cooler 12 V #1
 ```
 
 Na interface, acesse **Controle**.
@@ -338,7 +350,7 @@ Resultado esperado:
 Fluxo:
 
 ```text
-GPIO 27 → D4184 #2 → Cooler 12 V #2
+GPIO 21 → D4184 #2 → Cooler 12 V #2
 ```
 
 Repita o mesmo procedimento:
@@ -575,7 +587,7 @@ Arquivo esperado:
 esp32/.pio/build/esp32dev/firmware.bin
 ```
 
-Na página **Performance**, selecione esse `firmware.bin` na área OTA e faça o upload.
+Na página **Performance**, selecione esse `firmware.bin` na área OTA, informe a senha administrativa (`ECOSENSE_ADMIN_PASSWORD`) e faça o upload.
 
 Resultado esperado:
 

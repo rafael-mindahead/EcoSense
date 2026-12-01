@@ -18,7 +18,9 @@ public:
     bool begin();
 
     void append(
-        const SensorSample& sample
+        const SensorSample& sample,
+        bool fanOn,
+        bool exhaustOn
     );
 
     String readLast24HoursJson(

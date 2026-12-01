@@ -86,7 +86,10 @@ SensorSample SensorService::read()
         readEns160Register(
             ENS160_REG_DATA_AQI,
             aqi
-        );
+        ) &&
+        // 0 durante o aquecimento: ainda nao e uma leitura AQI (1 a 5).
+        (aqi & 0x07) >= 1 &&
+        (aqi & 0x07) <= 5;
 
     sample.airQuality =
         sample.ens160Valid

@@ -8,3 +8,8 @@
 #define MQTT_HOST ""
 
 #define ECOSENSE_AP_PASSWORD "ecosense123"
+
+// Senha administrativa: protege OTA (Web e ArduinoOTA/espota),
+// reinicio, limpeza de logs e reset de fabrica. Usuario: admin.
+// TROQUE antes da apresentacao.
+#define ECOSENSE_ADMIN_PASSWORD "ecosense-admin"

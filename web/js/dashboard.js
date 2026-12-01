@@ -7,11 +7,16 @@ import {
     getDevices,
     getAlerts,
     controlFan,
-    controlExhaust
+    controlExhaust,
+    getStatus
 } from "./api.js";
 
 let currentDeviceId = 1;
 let measurements = [];
+let previousLuminosity = null;
+let previousLuminositySampleUptime = null;
+let luminosityChangeText =
+    "Aguardando próxima leitura para comparar";
 
 function showText(id, value) {
     const element = document.getElementById(id);
@@ -34,6 +39,48 @@ function formatDate(value) {
             dateStyle: "short",
             timeStyle: "short"
         });
+}
+
+function updateLuminosityChange(value, sampleUptime) {
+    const uptime = Number(sampleUptime);
+    const hasUptime = Number.isFinite(uptime);
+
+    if (!Number.isFinite(value)) {
+        luminosityChangeText =
+            "Sem dados para calcular a variação";
+        showText("luminosity-change", luminosityChangeText);
+        return;
+    }
+
+    const sameSample =
+        previousLuminosity !== null &&
+        (
+            hasUptime
+                ? uptime === previousLuminositySampleUptime
+                : value === previousLuminosity
+        );
+
+    if (sameSample) {
+        showText("luminosity-change", luminosityChangeText);
+        return;
+    }
+
+    if (previousLuminosity === null) {
+        luminosityChangeText =
+            "Aguardando próxima leitura para comparar";
+    } else {
+        const difference = value - previousLuminosity;
+        luminosityChangeText = difference === 0
+            ? "Sem variação desde a leitura anterior (0 ADC)"
+            : `Variação desde a leitura anterior: ${difference > 0 ? "+" : ""}${difference.toFixed(0)} ADC`;
+    }
+
+    previousLuminosity = value;
+    previousLuminositySampleUptime = hasUptime
+        ? uptime
+        : null;
+
+    showText("luminosity-change", luminosityChangeText);
 }
 
 async function loadApiStatus() {
@@ -107,6 +154,10 @@ async function loadLatestMeasurement() {
                 ? `${luminosity.toFixed(0)} ADC`
                 : "N/A"
         );
+        updateLuminosityChange(
+            luminosity,
+            measurement.uptime_ms
+        );
 
         showText(
             "last-update",
@@ -116,6 +167,7 @@ async function loadLatestMeasurement() {
         showText("temperature", "Sem conexão");
         showText("humidity", "Sem conexão");
         showText("luminosity", "Sem conexão");
+        showText("luminosity-change", "Sem conexão com o sensor");
 
         showText(
             "last-update",
@@ -246,7 +298,8 @@ function drawChart(metric) {
 
     const valid = measurements
         .map(item => ({
-            value: Number(item[metric]),
+            // Number(null) e 0: leitura invalida nao pode virar zero no grafico.
+            value: item[metric] == null ? NaN : Number(item[metric]),
             date: item.created_at
                 ? new Date(item.created_at)
                 : null
@@ -480,6 +533,19 @@ async function loadDashboardChart() {
     }
 }
 
+// Estado real lido do ESP32 (inclui o modo automatico e o MQTT).
+async function loadActuatorStatus() {
+    try {
+        const status = await getStatus();
+        const suffix = status.actuator_mode === "auto" ? " (auto)" : "";
+        showText("fan-status", (status.fan_on ? "Ligado" : "Desligado") + suffix);
+        showText("exhaust-status", (status.exhaust_on ? "Ligado" : "Desligado") + suffix);
+    } catch {
+        showText("fan-status", "Sem conexão");
+        showText("exhaust-status", "Sem conexão");
+    }
+}
+
 async function sendActuatorCommand(
     actuator,
     command,
@@ -510,24 +576,10 @@ async function sendActuatorCommand(
     try {
         if (actuator === "fan") {
             await controlFan(currentDeviceId, command);
-
-            showText(
-                "fan-status",
-                command === "ON"
-                    ? "Ligado"
-                    : "Desligado"
-            );
         } else {
             await controlExhaust(
                 currentDeviceId,
                 command
-            );
-
-            showText(
-                "exhaust-status",
-                command === "ON"
-                    ? "Ligado"
-                    : "Desligado"
             );
         }
     } catch (error) {
@@ -545,6 +597,8 @@ async function sendActuatorCommand(
         if (button) {
             button.textContent = oldText;
         }
+
+        await loadActuatorStatus();
     }
 }
 
@@ -573,7 +627,8 @@ async function refreshDashboard() {
         loadLatestMeasurement(),
         loadDevices(),
         loadAlerts(),
-        loadDashboardChart()
+        loadDashboardChart(),
+        loadActuatorStatus()
     ]);
 }
 

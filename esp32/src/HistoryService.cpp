@@ -26,18 +26,18 @@ bool HistoryService::begin()
     mutex =
         xSemaphoreCreateMutex();
 
-    if (mutex == nullptr) {
-        return false;
-    }
-
-    return LittleFS.begin(true);
+    // O LittleFS e montado pelo StorageService antes deste begin().
+    return mutex != nullptr;
 }
 
 void HistoryService::append(
-    const SensorSample& sample
+    const SensorSample& sample,
+    bool fanOn,
+    bool exhaustOn
 )
 {
     if (
+        mutex == nullptr ||
         xSemaphoreTake(
             mutex,
             pdMS_TO_TICKS(1000)
@@ -91,6 +91,12 @@ void HistoryService::append(
             ? 1
             : 0
     );
+    file.print(",");
+
+    // Colunas 7 e 8: estado dos atuadores no momento da amostra.
+    file.print(fanOn ? 1 : 0);
+    file.print(",");
+    file.print(exhaustOn ? 1 : 0);
 
     file.println();
 
@@ -154,22 +160,40 @@ void HistoryService::
         return;
     }
 
+    // Descarta o quarto mais antigo.
     source.seek(size / 4);
     source.readStringUntil('\n');
 
+    bool copied = true;
+    uint8_t buffer[512];
+
     while (source.available()) {
-        target.write(
-            source.read()
-        );
+        const size_t length =
+            source.read(buffer, sizeof(buffer));
+
+        if (
+            length == 0 ||
+            target.write(buffer, length) != length
+        ) {
+            copied = false;
+            break;
+        }
     }
 
     source.close();
     target.close();
 
-    LittleFS.remove(
-        HISTORY_FILE
-    );
+    // So substitui o historico se a copia terminou por inteiro; senao
+    // mantem o original e apaga o temporario.
+    if (!copied) {
+        LittleFS.remove(
+            HISTORY_TEMP_FILE
+        );
 
+        return;
+    }
+
+    // rename do LittleFS substitui o destino de forma atomica.
     LittleFS.rename(
         HISTORY_TEMP_FILE,
         HISTORY_FILE
@@ -241,12 +265,11 @@ String HistoryService::
 
     file.seek(0);
 
+    // Divisao arredondada para cima: cobre a janela inteira sem estourar
+    // maxPoints. O ultimo registro sempre entra (ver o laco abaixo).
     const size_t step =
-        eligible > maxPoints
-            ? max(
-                static_cast<size_t>(1),
-                eligible / maxPoints
-            )
+        maxPoints > 1 && eligible > maxPoints
+            ? (eligible + maxPoints - 3) / (maxPoints - 1)
             : 1;
 
     DynamicJsonDocument document(
@@ -304,10 +327,12 @@ String HistoryService::
             continue;
         }
 
+        const size_t currentIndex =
+            eligibleIndex++;
+
         if (
-            eligibleIndex++ %
-                step !=
-            0
+            currentIndex % step != 0 &&
+            currentIndex + 1 != eligible
         ) {
             continue;
         }
@@ -342,10 +367,38 @@ String HistoryService::
                 positions[4]
             ).toInt();
 
+        // Linhas antigas (v2.0.0) tem 6 colunas; novas tem 8.
+        const int fanComma =
+            line.indexOf(',', positions[4] + 1);
+
         item["dht_valid"] =
             line.substring(
-                positions[4] + 1
+                positions[4] + 1,
+                fanComma < 0 ? line.length() : fanComma
             ).toInt() == 1;
+
+        // Leituras invalidas viram null para nao desenhar "0" no grafico.
+        if (!item["dht_valid"].as<bool>()) {
+            item["temperature"] = nullptr;
+            item["humidity"] = nullptr;
+        }
+
+        if (item["air_quality"].as<int>() < 0) {
+            item["air_quality"] = nullptr;
+        }
+
+        if (fanComma > 0) {
+            const int exhaustComma =
+                line.indexOf(',', fanComma + 1);
+
+            item["fan_on"] =
+                line.substring(fanComma + 1, exhaustComma).toInt() == 1;
+
+            if (exhaustComma > 0) {
+                item["exhaust_on"] =
+                    line.substring(exhaustComma + 1).toInt() == 1;
+            }
+        }
     }
 
     file.close();

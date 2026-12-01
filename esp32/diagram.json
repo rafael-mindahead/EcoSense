@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "author": "EcoSense",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht1",
+      "top": -134.1,
+      "left": -149.4,
+      "attrs": { "temperature": "24", "humidity": "55" }
+    },
+    {
+      "type": "wokwi-photoresistor-sensor",
+      "id": "ldr1",
+      "top": 214.4,
+      "left": -229.6,
+      "attrs": { "lux": "300" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "ledFan",
+      "top": -61.2,
+      "left": 215,
+      "attrs": { "color": "blue", "label": "Ventilador (GPIO19 -> D4184)" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "ledExhaust",
+      "top": -61.2,
+      "left": 301.4,
+      "attrs": { "color": "orange", "label": "Exaustor (GPIO21 -> D4184)" }
+    },
+    { "type": "wokwi-resistor", "id": "r1", "top": 43.2, "left": 210.65, "rotate": 90, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r2", "top": 43.2, "left": 297.05, "rotate": 90, "attrs": { "value": "220" } },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btnIrq",
+      "top": 188.6,
+      "left": 192,
+      "attrs": { "color": "green", "label": "Interrupcao (GPIO0)" }
+    }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+
+    [ "dht1:VCC", "esp:3V3", "red", [] ],
+    [ "dht1:GND", "esp:GND.1", "black", [] ],
+    [ "dht1:SDA", "esp:4", "green", [] ],
+
+    [ "ldr1:VCC", "esp:3V3", "red", [] ],
+    [ "ldr1:GND", "esp:GND.1", "black", [] ],
+    [ "ldr1:DO", "esp:22", "orange", [] ],
+
+    [ "esp:19", "r1:1", "blue", [] ],
+    [ "r1:2", "ledFan:A", "blue", [] ],
+    [ "ledFan:C", "esp:GND.2", "black", [] ],
+
+    [ "esp:21", "r2:1", "orange", [] ],
+    [ "r2:2", "ledExhaust:A", "orange", [] ],
+    [ "ledExhaust:C", "esp:GND.2", "black", [] ],
+
+    [ "btnIrq:1.l", "esp:0", "green", [] ],
+    [ "btnIrq:2.l", "esp:GND.3", "black", [] ]
+  ],
+  "dependencies": {}
+}

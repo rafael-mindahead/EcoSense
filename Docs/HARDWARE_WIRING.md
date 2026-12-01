@@ -7,7 +7,7 @@ Este guia corresponde aos pinos configurados em `esp32/include/AppConfig.h` e ao
 - 1x ESP32 DevKit WROOM-32;
 - 1x DHT22 / AM2302;
 - 1x módulo LDR com saída analógica;
-- 1x sensor de qualidade do ar ENS160 + AHT21 planejado para a etapa de integração;
+- 1x sensor de qualidade do ar ENS160 + AHT21 (I2C);
 - 2x módulos MOSFET D4184 compatíveis com sinal lógico de 3,3 V;
 - 2x coolers/ventoinhas DC de 12 V;
 - 1x fonte externa 12 V / 2 A;
@@ -30,19 +30,28 @@ Use resistor de pull-up adequado no pino DATA quando o módulo utilizado não po
 
 ### LDR
 
-O módulo LDR deve utilizar a saída analógica `AO`, ligada ao GPIO 34 (ADC).
+O módulo LDR deve utilizar a saída digital `DO`, ligada ao GPIO 22 (leitura 0 ou 1).
 
 | LDR | ESP32 |
 |---|---|
 | VCC | 3V3 |
 | GND | GND |
-| AO | GPIO 34 |
+| DO | GPIO 22 |
 
 O módulo escolhido aceita alimentação de 3,3 V a 5 V. Para ligação direta ao ADC do ESP32, a montagem deve operar o módulo em 3,3 V para que a saída analógica permaneça compatível com o microcontrolador.
 
 ### Qualidade do ar
 
-A versão inicial do firmware ainda possui uma entrada analógica em GPIO 35 para qualidade do ar. O hardware planejado para a montagem final é um módulo ENS160 + AHT21, que usa barramento I2C. A integração desse módulo será feita em uma etapa própria antes da montagem final; até lá, GPIO 35 permanece apenas como compatibilidade com a implementação anterior.
+O módulo ENS160 + AHT21 usa barramento I2C. O firmware procura o ENS160 nos endereços `0x53` e `0x52` e lê apenas o índice AQI; o AHT21 não é lido.
+
+| ENS160 + AHT21 | ESP32 |
+|---|---|
+| VIN / VCC | 3V3 |
+| GND | GND |
+| SDA | GPIO 32 |
+| SCL | GPIO 33 |
+
+Confira na placa utilizada qual pino de alimentação aceita 3,3 V. Os sinais SDA e SCL devem operar em 3,3 V. A detecção ocorre somente no boot: conecte o módulo antes de ligar ou reinicie o ESP32 depois.
 
 ## Saídas e acionamento
 
@@ -50,8 +59,8 @@ Os relés originalmente previstos foram substituídos por dois drivers MOSFET D4
 
 | Função | GPIO | Driver | Carga |
 |---|---:|---|---|
-| Ventilador (fan) | 26 | D4184 #1 | Cooler 12 V #1 |
-| Exaustor (exhaust) | 27 | D4184 #2 | Cooler 12 V #2 |
+| Ventilador (fan) | 19 | D4184 #1 | Cooler 12 V #1 |
+| Exaustor (exhaust) | 21 | D4184 #2 | Cooler 12 V #2 |
 
 O firmware utiliza os nomes `FAN_DRIVER_PIN` e `EXHAUST_DRIVER_PIN` para refletir o hardware real.
 
@@ -70,8 +79,8 @@ Fonte 12 V / 2 A
 Fluxo de controle:
 
 ```text
-ESP32 GPIO 26 ──→ entrada lógica D4184 #1
-ESP32 GPIO 27 ──→ entrada lógica D4184 #2
+ESP32 GPIO 19 ──→ entrada lógica D4184 #1
+ESP32 GPIO 21 ──→ entrada lógica D4184 #2
 ```
 
 Use GND comum entre o ESP32 e o lado de controle dos módulos D4184 quando exigido pela montagem do módulo. Os 12 V da fonte externa nunca devem ser aplicados a um GPIO do ESP32.
@@ -105,6 +114,6 @@ Durante a execução normal, um toque curto no botão deve incrementar o contado
 3. LDR reage ao cobrir/expor à luz.
 4. Fan ON/OFF comuta o D4184 #1 e o cooler #1.
 5. Exhaust ON/OFF comuta o D4184 #2 e o cooler #2.
-6. Validar o sensor de qualidade do ar após a integração I2C do ENS160 + AHT21.
+6. ENS160 aparece em `/api/debug/i2c` (`0x52` ou `0x53`) e `/api/sensors/latest` informa `ens160_valid: true`.
 7. Botão BOOT gera log de interrupção.
 8. Desligar backend externo não derruba o servidor local.

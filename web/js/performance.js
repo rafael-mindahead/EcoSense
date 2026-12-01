@@ -3,7 +3,8 @@ import {
     getPerformance,
     getLatestMeasurement,
     getMeasurements,
-    getStatus
+    getStatus,
+    uploadFirmware
 } from "./api.js";
 
 const text = (id, value) => {
@@ -114,17 +115,16 @@ async function load() {
 document.getElementById("ota-form")?.addEventListener("submit", async event => {
     event.preventDefault();
     const message = document.getElementById("ota-message");
-    const formData = new FormData(event.currentTarget);
+    const file = document.getElementById("firmware").files[0];
+    const password = document.getElementById("firmware-password").value;
+    message.classList.remove("error-message");
     message.hidden = false;
     message.textContent = "Enviando firmware...";
 
     try {
-        const response = await fetch("/api/ota", {
-            method: "POST",
-            body: formData
+        await uploadFirmware(file, password, percent => {
+            message.textContent = "Enviando firmware: " + percent + "%";
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Falha no OTA");
         message.textContent = "Firmware atualizado. O ESP32 será reiniciado.";
     } catch (error) {
         message.classList.add("error-message");

@@ -1,4 +1,7 @@
 #include <Arduino.h>
+#include <esp_ota_ops.h>
+#include <esp_core_dump.h>
+#include <esp_system.h>
 
 #include "ActuatorHardwareService.h"
 #include "AppConfig.h"
@@ -10,6 +13,8 @@
 #include "OtaService.h"
 #include "PerformanceService.h"
 #include "SensorService.h"
+#include "StorageService.h"
+#include "SystemInfo.h"
 #include "TimeService.h"
 #include "WebServerService.h"
 #include "WifiService.h"
@@ -17,6 +22,7 @@
 namespace {
 
 ConfigService configService;
+StorageService storageService;
 WifiService wifiService(
     configService
 );
@@ -38,7 +44,10 @@ SensorService sensorService(
 );
 
 ActuatorHardwareService
-    actuatorService;
+    actuatorService(
+        configService,
+        logService
+    );
 
 PerformanceService
     performanceService(
@@ -59,6 +68,8 @@ EnergyService energyService(
 );
 
 OtaService otaService(
+    configService,
+    wifiService,
     logService
 );
 
@@ -73,7 +84,8 @@ WebServerService webService(
     actuatorService,
     mqttService,
     energyService,
-    otaService
+    otaService,
+    storageService
 );
 
 TaskHandle_t sensorTaskHandle =
@@ -94,13 +106,36 @@ volatile uint32_t interruptCount =
 portMUX_TYPE interruptMux =
     portMUX_INITIALIZER_UNLOCKED;
 
+// Debounce: contatos mecanicos oscilam por alguns ms ao pressionar,
+// gerando varias bordas de descida. Bordas a menos de 200 ms da ultima
+// aceita sao ignoradas, para que um clique conte como uma interrupcao.
+constexpr uint32_t INTERRUPT_DEBOUNCE_US =
+    200000;
+
+volatile uint32_t lastInterruptUs =
+    0;
+
 void IRAM_ATTR hardwareInterrupt()
 {
+    const uint32_t now =
+        micros();
+
     portENTER_CRITICAL_ISR(
         &interruptMux
     );
 
-    interruptCount++;
+    if (
+        now - lastInterruptUs <
+        INTERRUPT_DEBOUNCE_US
+    ) {
+        portEXIT_CRITICAL_ISR(
+            &interruptMux
+        );
+        return;
+    }
+
+    lastInterruptUs = now;
+    interruptCount = interruptCount + 1;
 
     portEXIT_CRITICAL_ISR(
         &interruptMux
@@ -134,8 +169,16 @@ void sensorTask(void*)
         const uint32_t historyStarted =
             micros();
 
+        // Modo automatico: decide os atuadores com base na amostra.
+        actuatorService
+            .evaluateAutomatic(
+                sample
+            );
+
         historyService.append(
-            sample
+            sample,
+            actuatorService.fanOn(),
+            actuatorService.exhaustOn()
         );
 
         const uint32_t historyDuration =
@@ -202,6 +245,18 @@ void networkTask(void*)
             );
 
         mqttService.tick();
+
+        const uint32_t otaStarted =
+            micros();
+
+        otaService.tick();
+
+        performanceService
+            .recordTiming(
+                "ota_tick",
+                micros() -
+                    otaStarted
+            );
 
         const SensorSample sample =
             sensorService.latest();
@@ -290,20 +345,109 @@ void maintenanceTask(void*)
 
 }
 
+// Registra no log persistente o diagnostico do ultimo travamento, gravado
+// pelo ESP-IDF na particao coredump, e o apaga para nao repetir.
+void logPreviousPanic()
+{
+    if (esp_core_dump_image_check() != ESP_OK) {
+        return;
+    }
+
+    auto* summary = static_cast<esp_core_dump_summary_t*>(
+        malloc(sizeof(esp_core_dump_summary_t))
+    );
+
+    if (
+        summary != nullptr &&
+        esp_core_dump_get_summary(summary) == ESP_OK
+    ) {
+        String trace;
+
+        for (
+            uint32_t i = 0;
+            i < summary->exc_bt_info.depth && i < 16;
+            i++
+        ) {
+            trace += " 0x" + String(summary->exc_bt_info.bt[i], HEX);
+        }
+
+        char reason[160] = "";
+        esp_core_dump_get_panic_reason(reason, sizeof(reason));
+
+        logService.error(
+            String("Travamento anterior: task=") + summary->exc_task
+            + " causa=" + String(summary->ex_info.exc_cause)
+            + " pc=0x" + String(summary->exc_pc, HEX)
+            + " addr=0x" + String(summary->ex_info.exc_vaddr, HEX)
+            + " motivo=" + reason
+            + " trace:" + trace
+        );
+    }
+
+    free(summary);
+    esp_core_dump_image_erase();
+}
+
 void setup()
 {
     Serial.begin(115200);
-    delay(200);
+    vTaskDelay(pdMS_TO_TICKS(200));
     Serial.println("[BOOT] setup iniciado");
 
+    // O relogio sobrevive a reinicios por software, mas o fuso nao: sem
+    // isto, os logs do boot sairiam em UTC ate o NTP responder.
+    setenv("TZ", "<-03>3", 1);
+    tzset();
+
+    // 1) NVS (configuracoes) e 2) LittleFS (logs/historico) primeiro,
+    // para que todos os servicos seguintes ja consigam registrar logs.
     Serial.println("[BOOT] configService.begin");
     configService.begin();
 
-    Serial.println("[BOOT] wifiService.begin");
-    wifiService.begin();
+    const uint32_t bootCount =
+        configService.incrementBootCount();
+
+    Serial.println("[BOOT] storageService.begin");
+    storageService.begin();
 
     Serial.println("[BOOT] logService.begin");
-    logService.begin();
+    if (!logService.begin()) {
+        Serial.println("[BOOT] ERRO: logs persistentes indisponiveis");
+    }
+
+    const esp_partition_t* running =
+        esp_ota_get_running_partition();
+
+    logService.info(
+        String("Boot #") + String(bootCount)
+        + " firmware " + EcoSenseConfig::PROJECT_VERSION
+        + " (" + __DATE__ + " " + __TIME__ + ")"
+        + ", particao " + (running ? running->label : "?")
+        + ", reset_reason=" + resetReasonName(esp_reset_reason())
+    );
+
+    if (storageService.wasFormatted()) {
+        if (storageService.wasFirstUse()) {
+            logService.info(
+                "LittleFS formatado neste boot (primeiro uso da particao)"
+            );
+        } else {
+            logService.error(
+                "LittleFS ilegivel foi formatado: logs e historico anteriores perdidos"
+            );
+        }
+    }
+
+    logPreviousPanic();
+
+    if (!storageService.isMounted()) {
+        logService.error(
+            "LittleFS nao montado: logs e historico nao serao persistidos"
+        );
+    }
+
+    Serial.println("[BOOT] wifiService.begin");
+    wifiService.begin();
 
     Serial.println("[BOOT] historyService.begin");
     historyService.begin();
@@ -347,7 +491,7 @@ void setup()
     xTaskCreatePinnedToCore(
         sensorTask,
         "SensorTask",
-        4096,
+        8192,
         nullptr,
         1,
         &sensorTaskHandle,
@@ -357,7 +501,8 @@ void setup()
     xTaskCreatePinnedToCore(
         networkTask,
         "NetworkTask",
-        6144,
+        // ArduinoOTA.handle() roda nesta task durante o upload via espota.
+        8192,
         nullptr,
         2,
         &networkTaskHandle,
@@ -377,7 +522,7 @@ void setup()
     xTaskCreatePinnedToCore(
         maintenanceTask,
         "MaintenanceTask",
-        4096,
+        6144,
         nullptr,
         1,
         &maintenanceTaskHandle,

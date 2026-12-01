@@ -53,3 +53,25 @@ Capture screenshots/fotos de:
 - GitHub Actions verde;
 - monitor serial;
 - consumo de energia antes/depois do Light Sleep.
+
+## Roteiro da recuperação — persistência, OTA e atuadores
+
+Pré-requisitos: ESP32 **ligado na tomada**, fonte 12 V dos coolers ligada, notebook na mesma rede do ESP (ou no AP `EcoSense-Setup`), `ECOSENSE_ADMIN_PASSWORD` definida em `secrets.h`, e um segundo `firmware.bin` compilado com `PROJECT_VERSION` diferente (ex.: `2.1.1`).
+
+1. **Logs persistentes**
+   - Abrir *Logs*: mostrar `Boot #N` e a quantidade de registros/KB em LittleFS.
+   - Desligar o ESP32 **da tomada**, religar, atualizar a página: aparece `Boot #N+1` e os registros anteriores continuam lá.
+   - Clicar em *Exportar logs* e abrir o arquivo.
+2. **Configurações em NVS**
+   - Em *Controle*, alterar um limite (ex.: ventilador liga em 27 °C) e ativar *Automático*.
+   - Reiniciar (Configurações → Reiniciar ESP32) e mostrar que o modo e os limites continuam iguais.
+3. **Atuadores reais**
+   - Modo *Manual*: ligar/desligar ventilador e exaustor; os coolers giram/param e o card mostra `GPIO xx = HIGH/LOW`.
+   - Modo *Automático*: aquecer o DHT22 com a mão (ou baixar o limite abaixo da temperatura ambiente) até o ventilador ligar sozinho; mostrar o log `Atuador fan -> ON (origem: auto: temp ...)`.
+   - Em *Histórico*, a coluna *Atuadores* mostra os estados gravados junto com as amostras.
+4. **OTA**
+   - Em *Configurações*, anotar versão, build e partição em execução (ex.: `app0`).
+   - Enviar o `firmware.bin` novo com a senha admin; acompanhar a barra de progresso.
+   - Após o reinício, a página mostra a nova versão/build e a outra partição (`app1`); o log registra o OTA e o novo boot.
+   - Opcional: `pio run -d esp32 -e esp32dev_ota -t upload` para mostrar OTA pela IDE.
+5. **Interromper o ESP corretamente**: o ESP32 é independente do computador. Para parar: botão **EN/RST** (reinicia), desligar da alimentação ou `Light Sleep` pela interface. `Ctrl+C` no monitor serial apenas fecha o monitor do PC.

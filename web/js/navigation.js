@@ -1,3 +1,5 @@
+import { syncClockIfNeeded } from "./api.js";
+
 const items = [
     ["dashboard", "Dashboard"],
     ["historico", "Histórico"],
@@ -31,3 +33,7 @@ if (document.readyState === "loading") {
 } else {
     renderNavigation();
 }
+
+// Sem internet (modo AP) o ESP nao sincroniza via NTP; usa o horario do
+// navegador para que logs e historico tenham data/hora reais.
+syncClockIfNeeded();

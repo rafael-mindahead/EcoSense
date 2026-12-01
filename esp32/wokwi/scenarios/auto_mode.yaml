@@ -1,0 +1,50 @@
+# Teste automatizado (wokwi-cli --scenario):
+# boot -> logs em LittleFS -> sensor real -> modo automatico liga e
+# desliga o ventilador conforme a temperatura do DHT22.
+name: EcoSense - logs persistentes e atuador automatico
+version: 1
+author: EcoSense
+
+steps:
+  - wait-serial: "[FS] LittleFS montado"
+  - wait-serial: "Boot #1"
+  - wait-serial: "Atuadores iniciados: modo automatico"
+
+  # Temperatura abaixo do limite (28 C): ventilador desligado.
+  - expect-pin:
+      part-id: esp
+      pin: 19
+      value: 0
+
+  # Aquece o ambiente simulado: na proxima leitura (5 s) o fan liga.
+  - set-control:
+      part-id: dht1
+      control: temperature
+      value: 32
+  - wait-serial: "Atuador fan -> ON (origem: auto"
+  - expect-pin:
+      part-id: esp
+      pin: 19
+      value: 1
+
+  # Umidade alta: exaustor liga.
+  - set-control:
+      part-id: dht1
+      control: humidity
+      value: 85
+  - wait-serial: "Atuador exhaust -> ON (origem: auto"
+  - expect-pin:
+      part-id: esp
+      pin: 21
+      value: 1
+
+  # Resfria abaixo do limite de desligar (26 C): histerese desliga o fan.
+  - set-control:
+      part-id: dht1
+      control: temperature
+      value: 24
+  - wait-serial: "Atuador fan -> OFF (origem: auto"
+  - expect-pin:
+      part-id: esp
+      pin: 19
+      value: 0

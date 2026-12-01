@@ -1,0 +1,13 @@
+# Simulador Wokwi (extensao "Wokwi Simulator" do VS Code ou wokwi-cli).
+# Antes de iniciar a simulacao:  pio run -e wokwi
+[wokwi]
+version = 1
+# Imagem unica (bootloader + particoes OTA + firmware), gerada por
+# scripts/merge_bin.py, para o simulador usar partitions_ota.csv.
+firmware = '.pio/build/wokwi/merged.bin'
+elf = '.pio/build/wokwi/firmware.elf'
+
+# Encaminha http://localhost:8180 para o servidor Web do ESP32 simulado.
+[[net.forward]]
+from = "localhost:8180"
+to = "target:80"

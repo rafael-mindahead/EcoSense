@@ -60,7 +60,7 @@ MQTT
     ↓
 ESP32
     ↓
-Módulo Relé
+Drivers MOSFET D4184 (GPIO 19 / GPIO 21)
     ↓
 Ventilador / Exaustor
 

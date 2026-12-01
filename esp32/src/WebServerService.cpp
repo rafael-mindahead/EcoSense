@@ -1,11 +1,13 @@
 #include "WebServerService.h"
 
 #include <ArduinoJson.h>
-#include <LittleFS.h>
+#include <esp_system.h>
+#include <sys/time.h>
 #include <Wire.h>
 
 #include "AppConfig.h"
 #include "GeneratedWebAssets.h"
+#include "SystemInfo.h"
 
 WebServerService::WebServerService(
     ConfigService& config,
@@ -18,7 +20,8 @@ WebServerService::WebServerService(
     ActuatorHardwareService& actuators,
     MqttDeviceService& mqtt,
     EnergyService& energy,
-    OtaService& ota
+    OtaService& ota,
+    StorageService& storage
 ) :
     config(config),
     wifi(wifi),
@@ -31,6 +34,7 @@ WebServerService::WebServerService(
     mqtt(mqtt),
     energy(energy),
     ota(ota),
+    storage(storage),
     server(EcoSenseConfig::HTTP_PORT)
 {
 }
@@ -52,6 +56,8 @@ void WebServerService::tick()
         micros();
 
     server.handleClient();
+
+    ota.expireIdleSession();
 
     const uint32_t duration =
         micros() - started;
@@ -151,7 +157,7 @@ void WebServerService::registerRoutes()
         [this]() {
             sendJson(
                 200,
-                configJson()
+                config.toJson()
             );
         }
     );
@@ -301,6 +307,7 @@ void WebServerService::registerRoutes()
                 actuators.execute(
                     server.arg("actuator"),
                     server.arg("command"),
+                    "web",
                     error
                 );
 
@@ -318,22 +325,17 @@ void WebServerService::registerRoutes()
 
             if (!success) {
                 sendError(
-                    422,
+                    actuators.autoMode() ? 409 : 422,
                     error
                 );
                 return;
             }
 
-            logs.info(
-                "Atuador controlado via Web: "
-                + server.arg("actuator")
-                + " "
-                + server.arg("command")
-            );
-
+            // O log da mudanca de estado e gravado pelo proprio
+            // ActuatorHardwareService (com a origem "web").
             sendJson(
                 200,
-                "{\"status\":\"executed\"}"
+                actuators.statusJson()
             );
         }
     );
@@ -355,6 +357,14 @@ void WebServerService::registerRoutes()
             const uint32_t seconds =
                 server.arg("seconds")
                     .toInt();
+
+            if (ota.inProgress()) {
+                sendError(
+                    409,
+                    "OTA em andamento"
+                );
+                return;
+            }
 
             if (
                 !energy.requestLightSleep(
@@ -391,89 +401,39 @@ void WebServerService::registerRoutes()
         "/api/logs/export",
         HTTP_GET,
         [this]() {
-            File file =
-                LittleFS.open(
-                    logs.filePath(),
-                    FILE_READ
-                );
-
-            if (!file) {
-                sendError(
-                    404,
-                    "log file not found"
-                );
-                return;
-            }
-
+            // Exporta arquivo rotacionado + atual em resposta chunked,
+            // sem carregar o log inteiro na RAM.
             server.sendHeader(
                 "Content-Disposition",
                 "attachment; filename=ecosense.log"
             );
 
-            server.streamFile(
-                file,
-                "text/plain"
+            server.setContentLength(
+                CONTENT_LENGTH_UNKNOWN
             );
-
-            file.close();
-        }
-    );
-
-    server.on(
-        "/api/ota",
-        HTTP_POST,
-        [this]() {
-            const bool success =
-                ota.isComplete();
 
             server.send(
-                success ? 200 : 500,
-                "application/json",
-                success
-                    ? "{\"status\":\"updated\",\"restart\":true}"
-                    : "{\"error\":\"ota failed\"}"
+                200,
+                "text/plain; charset=utf-8",
+                ""
             );
 
-            if (success) {
-                restartRequested =
-                    true;
+            logs.streamAll(
+                [this](const uint8_t* data, size_t length) {
+                    server.sendContent(
+                        reinterpret_cast<const char*>(data),
+                        length
+                    );
+                }
+            );
 
-                restartAtMs =
-                    millis() + 1000;
-            }
-        },
-        [this]() {
-            HTTPUpload& upload =
-                server.upload();
-
-            if (
-                upload.status ==
-                UPLOAD_FILE_START
-            ) {
-                ota.beginUpdate();
-            } else if (
-                upload.status ==
-                UPLOAD_FILE_WRITE
-            ) {
-                ota.writeChunk(
-                    upload.buf,
-                    upload.currentSize
-                );
-            } else if (
-                upload.status ==
-                UPLOAD_FILE_END
-            ) {
-                ota.finishUpdate();
-            } else if (
-                upload.status ==
-                UPLOAD_FILE_ABORTED
-            ) {
-                logs.error(
-                    "OTA: upload abortado"
-                );
-            }
+            server.sendContent("");
         }
     );
+
+    registerSystemRoutes();
+    registerActuatorRoutes();
+    registerOtaRoutes();
 
     server.onNotFound(
         [this]() {
@@ -604,7 +564,7 @@ String WebServerService::
 
 String WebServerService::statusJson() const
 {
-    StaticJsonDocument<512> document;
+    JsonDocument document;
 
     document["version"] =
         EcoSenseConfig::
@@ -638,6 +598,9 @@ String WebServerService::statusJson() const
     document["time_synchronized"] =
         time.isSynchronized();
 
+    document["time_source"] =
+        time.source();
+
     document["mqtt_connected"] =
         mqtt.isConnected();
 
@@ -647,36 +610,29 @@ String WebServerService::statusJson() const
     document["exhaust_on"] =
         actuators.exhaustOn();
 
-    String json;
+    document["actuator_mode"] =
+        actuators.autoMode() ? "auto" : "manual";
 
-    serializeJson(
-        document,
-        json
-    );
+    document["boot_count"] =
+        config.bootCount();
 
-    return json;
-}
+    document["reset_reason"] =
+        resetReasonName(esp_reset_reason());
 
-String WebServerService::configJson() const
-{
-    StaticJsonDocument<384> document;
+    document["build"] =
+        String(__DATE__) + " " + __TIME__;
 
-    document["wifi_ssid"] =
-        config.wifiSsid();
+    document["hostname"] =
+        String(EcoSenseConfig::MDNS_HOSTNAME) + ".local";
 
-    document["mqtt_host"] =
-        config.mqttHost();
+    document["free_heap"] =
+        ESP.getFreeHeap();
 
-    document["sensor_interval_ms"] =
-        config.sensorIntervalMs();
+    document["fs_used_bytes"] =
+        storage.usedBytes();
 
-    document["min_sensor_interval_ms"] =
-        EcoSenseConfig::
-            MIN_SENSOR_INTERVAL_MS;
-
-    document["max_sensor_interval_ms"] =
-        EcoSenseConfig::
-            MAX_SENSOR_INTERVAL_MS;
+    document["fs_total_bytes"] =
+        storage.totalBytes();
 
     String json;
 
@@ -687,7 +643,6 @@ String WebServerService::configJson() const
 
     return json;
 }
-
 
 String WebServerService::i2cScanJson() const
 {
@@ -753,4 +708,414 @@ String WebServerService::i2cScanJson() const
     );
 
     return json;
+}
+
+bool WebServerService::requireAdmin()
+{
+    if (
+        server.authenticate(
+            EcoSenseConfig::ADMIN_USERNAME,
+            config.adminPassword().c_str()
+        )
+    ) {
+        return true;
+    }
+
+    // Sem cabecalho WWW-Authenticate para o navegador nao abrir o
+    // dialogo nativo; a interface envia o Authorization por fetch/XHR.
+    sendError(
+        401,
+        "senha administrativa invalida"
+    );
+
+    logs.warning(
+        "Acesso administrativo negado em "
+        + server.uri()
+    );
+
+    return false;
+}
+
+void WebServerService::scheduleRestart(
+    uint32_t delayMs
+)
+{
+    restartRequested = true;
+    restartAtMs = millis() + delayMs;
+}
+
+void WebServerService::registerSystemRoutes()
+{
+    server.on(
+        "/api/storage",
+        HTTP_GET,
+        [this]() {
+            sendJson(200, storage.infoJson());
+        }
+    );
+
+    server.on(
+        "/api/logs/stats",
+        HTTP_GET,
+        [this]() {
+            sendJson(200, logs.statsJson());
+        }
+    );
+
+    server.on(
+        "/api/logs/clear",
+        HTTP_POST,
+        [this]() {
+            if (!requireAdmin()) {
+                return;
+            }
+
+            if (!logs.clear()) {
+                sendError(500, "falha ao limpar logs");
+                return;
+            }
+
+            sendJson(200, "{\"status\":\"cleared\"}");
+        }
+    );
+
+    // Permite ajustar o relogio a partir do navegador quando nao ha
+    // NTP (ex.: ESP em modo AP, sem internet). Ignorado se ja sincronizado.
+    server.on(
+        "/api/time",
+        HTTP_POST,
+        [this]() {
+            if (!server.hasArg("epoch")) {
+                sendError(422, "epoch is required");
+                return;
+            }
+
+            if (time.isSynchronized()) {
+                sendJson(200, "{\"status\":\"already_synchronized\"}");
+                return;
+            }
+
+            const long epoch =
+                server.arg("epoch").toInt();
+
+            if (epoch < 1700000000L) {
+                sendError(422, "invalid epoch");
+                return;
+            }
+
+            if (!time.setManualEpoch(static_cast<time_t>(epoch))) {
+                sendError(500, "failed to set clock");
+                return;
+            }
+
+            logs.info("Relogio ajustado pelo navegador (sem NTP)");
+
+            sendJson(200, "{\"status\":\"time_set\"}");
+        }
+    );
+
+    server.on(
+        "/api/system/restart",
+        HTTP_POST,
+        [this]() {
+            if (!requireAdmin()) {
+                return;
+            }
+
+            logs.info("Reinicio solicitado via Web");
+
+            sendJson(202, "{\"status\":\"restarting\"}");
+
+            scheduleRestart(1000);
+        }
+    );
+
+    server.on(
+        "/api/config/reset",
+        HTTP_POST,
+        [this]() {
+            if (!requireAdmin()) {
+                return;
+            }
+
+            config.factoryReset();
+
+            logs.warning(
+                "Reset de fabrica: configuracoes NVS apagadas; reiniciando"
+            );
+
+            sendJson(202, "{\"status\":\"factory_reset\",\"restart\":true}");
+
+            scheduleRestart(1000);
+        }
+    );
+}
+
+void WebServerService::registerActuatorRoutes()
+{
+    server.on(
+        "/api/actuators",
+        HTTP_GET,
+        [this]() {
+            sendJson(200, actuators.statusJson());
+        }
+    );
+
+    server.on(
+        "/api/actuators/mode",
+        HTTP_POST,
+        [this]() {
+            const String mode =
+                server.arg("mode");
+
+            if (mode != "auto" && mode != "manual") {
+                sendError(422, "mode must be auto or manual");
+                return;
+            }
+
+            if (!actuators.setAutoMode(mode == "auto")) {
+                sendError(500, "failed to save mode");
+                return;
+            }
+
+            sendJson(200, actuators.statusJson());
+        }
+    );
+
+    server.on(
+        "/api/config/actuators",
+        HTTP_POST,
+        [this]() {
+            ActuatorSettings settings =
+                config.actuatorSettings();
+
+            auto readFloat = [this](const char* name, float& target) {
+                if (server.hasArg(name)) {
+                    target = server.arg(name).toFloat();
+                }
+            };
+
+            auto readInt = [this](const char* name, int& target) {
+                if (server.hasArg(name)) {
+                    target = server.arg(name).toInt();
+                }
+            };
+
+            readFloat("fan_temp_on", settings.fanTempOn);
+            readFloat("fan_temp_off", settings.fanTempOff);
+            readFloat("exhaust_humidity_on", settings.exhaustHumidityOn);
+            readFloat("exhaust_humidity_off", settings.exhaustHumidityOff);
+            readInt("exhaust_aqi_on", settings.exhaustAqiOn);
+            readInt("exhaust_aqi_off", settings.exhaustAqiOff);
+
+            if (server.hasArg("auto_mode")) {
+                settings.autoMode =
+                    server.arg("auto_mode") == "1" ||
+                    server.arg("auto_mode") == "true";
+            }
+
+            String error;
+
+            if (!config.saveActuatorSettings(settings, error)) {
+                sendError(422, error);
+                return;
+            }
+
+            actuators.reloadSettings();
+
+            logs.info(
+                "Limites dos atuadores atualizados: fan "
+                + String(settings.fanTempOn, 1) + "/"
+                + String(settings.fanTempOff, 1) + " C, exaustor umid "
+                + String(settings.exhaustHumidityOn, 0) + "/"
+                + String(settings.exhaustHumidityOff, 0) + "%, AQI "
+                + String(settings.exhaustAqiOn) + "/"
+                + String(settings.exhaustAqiOff)
+            );
+
+            sendJson(200, actuators.statusJson());
+        }
+    );
+}
+
+void WebServerService::registerOtaRoutes()
+{
+    server.on(
+        "/api/ota/status",
+        HTTP_GET,
+        [this]() {
+            sendJson(200, ota.statusJson());
+        }
+    );
+
+    server.on(
+        "/api/ota",
+        HTTP_POST,
+        // Handler final: chamado depois que todo o arquivo foi recebido.
+        [this]() {
+            if (otaUploadRejected) {
+                otaUploadRejected = false;
+                requireAdmin();
+                return;
+            }
+
+            if (!otaRefusal.isEmpty()) {
+                sendError(409, otaRefusal);
+                otaRefusal = "";
+                return;
+            }
+
+            if (!ota.isComplete()) {
+                sendError(
+                    500,
+                    "ota failed: " + ota.lastError()
+                );
+                return;
+            }
+
+            sendJson(
+                200,
+                "{\"status\":\"updated\",\"restart\":true}"
+            );
+
+            scheduleRestart(1500);
+        },
+        // Handler de upload: chamado a cada bloco do multipart.
+        [this]() {
+            HTTPUpload& upload =
+                server.upload();
+
+            switch (upload.status) {
+                case UPLOAD_FILE_START: {
+                    otaUploadRejected =
+                        !server.authenticate(
+                            EcoSenseConfig::ADMIN_USERNAME,
+                            config.adminPassword().c_str()
+                        );
+
+                    if (otaUploadRejected) {
+                        return;
+                    }
+
+                    // Nao deixa este envio escrever na sessao de outro.
+                    otaRefusal =
+                        ota.inProgress()
+                            ? "outra atualizacao em andamento"
+                            : "";
+
+                    if (!otaRefusal.isEmpty()) {
+                        return;
+                    }
+
+                    const size_t size =
+                        server.hasArg("size")
+                            ? static_cast<size_t>(server.arg("size").toInt())
+                            : 0;
+
+                    ota.beginUpdate(
+                        size,
+                        server.arg("md5")
+                    );
+                    break;
+                }
+
+                case UPLOAD_FILE_WRITE:
+                    if (!otaUploadRejected && otaRefusal.isEmpty()) {
+                        ota.writeChunk(
+                            upload.buf,
+                            upload.currentSize
+                        );
+                    }
+                    break;
+
+                case UPLOAD_FILE_END:
+                    if (!otaUploadRejected && otaRefusal.isEmpty()) {
+                        ota.finishUpdate();
+                    }
+                    break;
+
+                case UPLOAD_FILE_ABORTED:
+                    if (!otaUploadRejected && otaRefusal.isEmpty()) {
+                        ota.abortUpdate("upload abortado pelo cliente");
+                    }
+                    break;
+            }
+        }
+    );
+
+    // Envio em blocos, usado pela interface: cada bloco e uma requisicao
+    // curta. Se a conexao cair, o navegador consulta /api/ota/status e
+    // continua a partir de received_bytes.
+    server.on(
+        "/api/ota/chunk",
+        HTTP_POST,
+        [this]() {
+            if (otaUploadRejected) {
+                otaUploadRejected = false;
+                requireAdmin();
+                return;
+            }
+
+            if (!otaRefusal.isEmpty()) {
+                sendError(409, otaRefusal);
+                otaRefusal = "";
+                return;
+            }
+
+            if (ota.allBytesReceived()) {
+                ota.finishUpdate();
+            }
+
+            if (ota.hasError()) {
+                sendError(500, "ota failed: " + ota.lastError());
+                return;
+            }
+
+            const bool complete = ota.isComplete();
+
+            sendJson(200, ota.statusJson());
+
+            if (complete) {
+                scheduleRestart(3000);
+            }
+        },
+        [this]() {
+            HTTPUpload& upload =
+                server.upload();
+
+            if (upload.status == UPLOAD_FILE_START) {
+                otaRefusal = "";
+                otaUploadRejected =
+                    !server.authenticate(
+                        EcoSenseConfig::ADMIN_USERNAME,
+                        config.adminPassword().c_str()
+                    );
+
+                if (!otaUploadRejected) {
+                    ota.prepareChunk(
+                        server.arg("session"),
+                        strtoul(server.arg("offset").c_str(), nullptr, 10),
+                        strtoul(server.arg("size").c_str(), nullptr, 10),
+                        server.arg("md5"),
+                        otaRefusal
+                    );
+                }
+            } else if (
+                upload.status == UPLOAD_FILE_WRITE &&
+                !otaUploadRejected &&
+                otaRefusal.isEmpty()
+            ) {
+                ota.writeChunk(upload.buf, upload.currentSize);
+            } else if (
+                upload.status == UPLOAD_FILE_ABORTED &&
+                ota.allBytesReceived()
+            ) {
+                // Ultimo bloco ja gravado por inteiro, mas a conexao caiu
+                // antes da resposta: conclui assim mesmo.
+                if (ota.finishUpdate()) {
+                    scheduleRestart(5000);
+                }
+            }
+        }
+    );
 }

@@ -34,10 +34,19 @@ void WifiService::startStation()
         return;
     }
 
+#ifdef ECOSENSE_SIMULATION
+    // No Wokwi, informar o canal 6 acelera a conexao ao Wokwi-GUEST.
+    WiFi.begin(
+        configuredSsid.c_str(),
+        config.wifiPassword().c_str(),
+        6
+    );
+#else
     WiFi.begin(
         configuredSsid.c_str(),
         config.wifiPassword().c_str()
     );
+#endif
 
     lastReconnectAttempt =
         millis();

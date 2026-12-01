@@ -311,17 +311,11 @@ void MqttDeviceService::handleMessage(
         actuators.execute(
             actuator,
             command,
+            "mqtt",
             executionError
         );
 
-    if (success) {
-        logs.info(
-            "Atuador "
-            + actuator
-            + " executou "
-            + command
-        );
-    } else {
+    if (!success) {
         logs.warning(
             "Falha no atuador "
             + actuator

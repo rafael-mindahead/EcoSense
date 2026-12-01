@@ -34,6 +34,8 @@ const num = (value, decimals = 1) => {
 function isDhtValid(item) {
     return (
         item.dht_valid !== false &&
+        item.temperature != null &&
+        item.humidity != null &&
         Number.isFinite(Number(item.temperature)) &&
         Number.isFinite(Number(item.humidity))
     );
@@ -456,7 +458,11 @@ function renderTable(rows) {
                 dhtValid
                     ? `${num(item.humidity)} %`
                     : "N/A",
-                `${num(item.luminosity, 0)} ADC`
+                `${num(item.luminosity, 0)} ADC`,
+                item.fan_on === undefined
+                    ? "--"
+                    : `Vent. ${item.fan_on ? "ON" : "OFF"} / ` +
+                      `Exaust. ${item.exhaust_on ? "ON" : "OFF"}`
             ];
 
             values.forEach(value => {
@@ -494,7 +500,7 @@ async function load() {
 
     try {
         const responses = await Promise.all([
-            getMeasurements(100),
+            getMeasurements(),
             getDevices()
         ]);
 

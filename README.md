@@ -53,17 +53,17 @@ O firmware fica em `esp32/` e usa PlatformIO + Arduino C++.
 Entradas preparadas:
 
 - DHT22 / AM2302 em GPIO 4;
-- LDR analógico em GPIO 34;
-- entrada analógica de qualidade do ar em GPIO 35 enquanto o ENS160 + AHT21 não é integrado.
+- LDR (saída digital DO) em GPIO 22;
+- ENS160 (módulo ENS160 + AHT21) via I²C — SDA em GPIO 32 e SCL em GPIO 33.
 
 Saídas:
 
-- GPIO 26 → D4184 → ventilador 12 V;
-- GPIO 27 → D4184 → exaustor 12 V.
+- GPIO 19 → D4184 → ventilador 12 V;
+- GPIO 21 → D4184 → exaustor 12 V.
 
 Os relés **não fazem parte da arquitetura final**. O ESP32 envia apenas o sinal lógico aos D4184; a potência dos coolers vem da fonte externa de 12 V.
 
-O ENS160 + AHT21 está planejado como sensor adicional de qualidade do ar e ainda precisa ser integrado ao firmware via I²C.
+O firmware lê o índice AQI do ENS160. O AHT21 do mesmo módulo não é lido; temperatura e umidade vêm do DHT22. Os pinos são definidos em `esp32/include/AppConfig.h`.
 
 ## FreeRTOS e desempenho
 
@@ -111,7 +111,7 @@ O build gera automaticamente `esp32/include/GeneratedWebAssets.h` a partir de `w
 ## Gravar no ESP32
 
 ```bash
-pio run -d esp32 --target upload
+pio run -d esp32 -e esp32dev --target upload
 pio device monitor
 ```
 
@@ -158,7 +158,7 @@ pio run -d esp32
 O software não substitui a validação física exigida pelo TDE. Ainda é necessário:
 
 - testar DHT22 e LDR individualmente;
-- integrar/testar ENS160 + AHT21 se ele permanecer no escopo;
+- testar o ENS160 na montagem física (leitura I²C já implementada);
 - testar os dois coolers via D4184;
 - validar fonte e montagem elétrica;
 - medir/analisar consumo de energia;

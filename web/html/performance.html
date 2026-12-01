@@ -61,6 +61,7 @@
             <div class="panel-header"><div><h3>OTA — atualização de firmware</h3><p>Envie o firmware.bin gerado pelo PlatformIO.</p></div></div>
             <form id="ota-form" class="form-grid">
                 <div class="field"><label for="firmware">Firmware</label><input id="firmware" name="firmware" type="file" accept=".bin" required></div>
+                <div class="field"><label for="firmware-password">Senha administrativa</label><input id="firmware-password" type="password" autocomplete="current-password" required></div>
                 <button class="btn btn-primary" type="submit">Atualizar firmware</button>
             </form>
             <p id="ota-message" class="page-message" hidden></p>

@@ -12,6 +12,7 @@
 #include "OtaService.h"
 #include "PerformanceService.h"
 #include "SensorService.h"
+#include "StorageService.h"
 #include "TimeService.h"
 #include "WifiService.h"
 
@@ -29,7 +30,8 @@ public:
         ActuatorHardwareService& actuators,
         MqttDeviceService& mqtt,
         EnergyService& energy,
-        OtaService& ota
+        OtaService& ota,
+        StorageService& storage
     );
 
     void begin();
@@ -47,13 +49,29 @@ private:
     MqttDeviceService& mqtt;
     EnergyService& energy;
     OtaService& ota;
+    StorageService& storage;
 
     WebServer server;
+
+    // true quando o upload OTA foi recusado (sem autenticacao).
+    bool otaUploadRejected = false;
+
+    // Motivo da recusa de um envio OTA autenticado (vazio = aceito).
+    String otaRefusal;
 
     bool restartRequested = false;
     uint32_t restartAtMs = 0;
 
     void registerRoutes();
+    void registerSystemRoutes();
+    void registerActuatorRoutes();
+    void registerOtaRoutes();
+
+    // Valida HTTP Basic (admin + ECOSENSE_ADMIN_PASSWORD).
+    // Envia 401 e retorna false se invalido.
+    bool requireAdmin();
+
+    void scheduleRestart(uint32_t delayMs);
     bool serveEmbeddedAsset(const String& route);
 
     void sendJson(
@@ -68,6 +86,5 @@ private:
 
     String latestSensorJson() const;
     String statusJson() const;
-    String configJson() const;
     String i2cScanJson() const;
 };

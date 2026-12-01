@@ -260,6 +260,13 @@ body {
     color: var(--text-soft);
 }
 
+.sensor-change {
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--green-700);
+}
+
 .temperature-card {
     border-top: 4px solid #d58c68;
 }

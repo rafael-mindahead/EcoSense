@@ -1,5 +1,6 @@
 #include "TimeService.h"
 
+#include <sys/time.h>
 #include <time.h>
 
 TimeService::TimeService(
@@ -72,4 +73,31 @@ String TimeService::timestamp() const
     );
 
     return String(buffer);
+}
+
+bool TimeService::setManualEpoch(time_t epoch)
+{
+    timeval value {};
+    value.tv_sec = epoch;
+    value.tv_usec = 0;
+
+    if (settimeofday(&value, nullptr) != 0) {
+        return false;
+    }
+
+    // Mesmo fuso usado no configTime (UTC-3).
+    setenv("TZ", "<-03>3", 1);
+    tzset();
+
+    manuallySet = true;
+    return true;
+}
+
+const char* TimeService::source() const
+{
+    if (!isSynchronized()) {
+        return "none";
+    }
+
+    return manuallySet ? "browser" : "ntp";
 }

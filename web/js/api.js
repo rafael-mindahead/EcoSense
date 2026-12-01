@@ -61,7 +61,7 @@ export async function getLatestMeasurement() {
     return normalizeMeasurement(sample);
 }
 
-export async function getMeasurements(limit = 100) {
+export async function getMeasurements(limit = Infinity) {
     const samples = await request("/api/sensors/history");
 
     if (!Array.isArray(samples)) {
@@ -87,6 +87,7 @@ export async function getDevices() {
         station_ip: status.station_ip,
         ap_ip: status.ap_ip,
         rssi_dbm: status.rssi_dbm,
+        mqtt_connected: status.mqtt_connected,
         version: status.version
     }];
 }
@@ -155,6 +156,10 @@ export function saveWifi(ssid, password) {
     });
 }
 
+export function saveMqttHost(host) {
+    return postForm("/api/config/mqtt", { host });
+}
+
 export function requestLightSleep(seconds) {
     return postForm("/api/energy/light-sleep", {
         seconds: String(seconds)
@@ -176,4 +181,154 @@ export async function saveSensorLimit() {
     throw new Error(
         "Limites de sensores não estão disponíveis na API local do ESP32."
     );
+}
+
+// ---------- Atuadores (modo manual/automatico) ----------
+
+export function getActuators() {
+    return request("/api/actuators");
+}
+
+export function setActuatorMode(mode) {
+    return postForm("/api/actuators/mode", { mode });
+}
+
+export function saveActuatorLimits(values) {
+    return postForm("/api/config/actuators", values);
+}
+
+// ---------- Logs persistentes / armazenamento ----------
+
+function adminHeaders(password) {
+    return { Authorization: "Basic " + btoa("admin:" + password) };
+}
+
+export function getLogStats() {
+    return request("/api/logs/stats");
+}
+
+export function getStorage() {
+    return request("/api/storage");
+}
+
+export function clearLogs(password) {
+    return request("/api/logs/clear", {
+        method: "POST",
+        headers: adminHeaders(password)
+    });
+}
+
+// ---------- Sistema ----------
+
+export function restartDevice(password) {
+    return request("/api/system/restart", {
+        method: "POST",
+        headers: adminHeaders(password)
+    });
+}
+
+export function factoryReset(password) {
+    return request("/api/config/reset", {
+        method: "POST",
+        headers: adminHeaders(password)
+    });
+}
+
+// Envia o horario do navegador quando o ESP nao tem NTP (ex.: modo AP).
+export async function syncClockIfNeeded() {
+    try {
+        const status = await getStatus();
+        if (status.time_synchronized) return false;
+        await postForm("/api/time", {
+            epoch: String(Math.floor(Date.now() / 1000))
+        });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+// ---------- OTA ----------
+
+export function getOtaStatus() {
+    return request("/api/ota/status");
+}
+
+// Envia o firmware em blocos. Se a conexao cair, consulta quantos bytes o
+// ESP ja gravou e continua dali, em vez de recomecar.
+const OTA_CHUNK_BYTES = 64 * 1024;
+const OTA_MAX_RETRIES = 10;
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function fetchWithTimeout(url, options, ms) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    try {
+        const response = await fetch(url, { ...options, signal: controller.signal });
+        const text = await response.text();
+        let data = {};
+        try { data = JSON.parse(text); } catch { /* resposta sem JSON */ }
+        return { status: response.status, data };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+export async function uploadFirmware(file, password, onProgress) {
+    if (!file || !file.size) throw new Error("Selecione o arquivo firmware.bin.");
+
+    const session = Date.now().toString(36) + Math.random().toString(36).slice(2);
+    let offset = 0;
+    let failures = 0;
+
+    while (true) {
+        const form = new FormData();
+        form.append("firmware", file.slice(offset, offset + OTA_CHUNK_BYTES), "firmware.bin");
+
+        const query = new URLSearchParams({ session, offset, size: file.size });
+        let result = null;
+
+        try {
+            result = await fetchWithTimeout(
+                API_BASE_URL + "/api/ota/chunk?" + query,
+                { method: "POST", headers: adminHeaders(password), body: form },
+                60000
+            );
+        } catch { /* conexao perdida: consulta o estado abaixo */ }
+
+        if (result && result.status !== 200 && result.status !== 409) {
+            throw new Error(result.data.error || "Falha no OTA (HTTP " + result.status + ")");
+        }
+
+        let state = result?.status === 200 ? result.data : null;
+
+        if (state) {
+            failures = 0;
+        } else {
+            // Sem resposta, ou posicao divergente: pergunta ao ESP.
+            const reason = result?.data?.error || "Conexão perdida durante o upload";
+            if (++failures > OTA_MAX_RETRIES) throw new Error(reason);
+            await pause(1500);
+
+            try {
+                const answer = await fetchWithTimeout(API_BASE_URL + "/api/ota/status", {}, 15000);
+                if (answer.status === 200) state = answer.data;
+            } catch { /* tenta de novo */ }
+
+            if (!state) continue;
+
+            if (state.session !== session) {
+                if (result || offset > 0) throw new Error(reason);
+                continue;
+            }
+
+            if (state.state === "error") throw new Error(state.error || reason);
+        }
+
+        offset = Number(state.received_bytes) || 0;
+        onProgress?.(Math.floor((offset / file.size) * 100));
+
+        if (state.state === "success") return state;
+    }
 }

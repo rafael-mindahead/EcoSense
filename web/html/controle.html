@@ -22,31 +22,7 @@
                 </div>
             </div>
 
-            <nav class="menu">
-                <a href="/dashboard" class="menu-item">
-                     Dashboard
-                </a>
-
-                <a href="/historico" class="menu-item">
-                     Histórico
-                </a>
-
-                <a href="/alertas" class="menu-item">
-                     Alertas
-                </a>
-
-                <a href="/dispositivos" class="menu-item">
-                     Dispositivos
-                </a>
-
-                <a href="/controle" class="menu-item active">
-                     Controle
-                </a>
-
-                <a href="/configuracoes" class="menu-item">
-                     Configurações
-                </a>
-            </nav>
+            <nav class="menu"></nav>
 
             <div class="sidebar-footer">
                 <p>Tecnologia para um ambiente mais inteligente.</p>
@@ -64,6 +40,28 @@
 
             <p id="message" role="status" aria-live="polite"></p>
 
+            <section class="panel">
+                <div class="panel-header">
+                    <div>
+                        <h3>Modo de operação: <span id="actuator-mode">--</span></h3>
+                        <p>Manual: comandos pela interface/MQTT. Automático: o ESP32 decide a cada leitura dos sensores, usando os limites abaixo (salvos em NVS).</p>
+                    </div>
+                    <div class="toolbar-actions">
+                        <button type="button" class="btn btn-secondary" data-mode="manual">Manual</button>
+                        <button type="button" class="btn btn-primary" data-mode="auto">Automático</button>
+                    </div>
+                </div>
+                <form id="limits-form" class="form-grid">
+                    <div class="field"><label for="fan_temp_on">Ventilador liga em (°C)</label><input id="fan_temp_on" name="fan_temp_on" type="number" step="0.1" required></div>
+                    <div class="field"><label for="fan_temp_off">Ventilador desliga em (°C)</label><input id="fan_temp_off" name="fan_temp_off" type="number" step="0.1" required></div>
+                    <div class="field"><label for="exhaust_humidity_on">Exaustor liga em umidade (%)</label><input id="exhaust_humidity_on" name="exhaust_humidity_on" type="number" step="1" min="0" max="100" required></div>
+                    <div class="field"><label for="exhaust_humidity_off">Exaustor desliga em umidade (%)</label><input id="exhaust_humidity_off" name="exhaust_humidity_off" type="number" step="1" min="0" max="100" required></div>
+                    <div class="field"><label for="exhaust_aqi_on">Exaustor liga em AQI (1-5)</label><input id="exhaust_aqi_on" name="exhaust_aqi_on" type="number" min="1" max="5" required></div>
+                    <div class="field"><label for="exhaust_aqi_off">Exaustor desliga em AQI (1-5)</label><input id="exhaust_aqi_off" name="exhaust_aqi_off" type="number" min="1" max="5" required></div>
+                    <button class="btn btn-primary">Salvar limites</button>
+                </form>
+            </section>
+
             <section class="control-grid">
 
                 <article class="control-card">
@@ -75,18 +73,6 @@
                             <p>Controle da circulação do ar</p>
                         </div>
                     </div>
-
-                    <label class="control-label" for="fan-id">
-                        ID do dispositivo
-                    </label>
-
-                    <input
-                        id="fan-id"
-                        class="control-input"
-                        type="number"
-                        min="1"
-                        value="1"
-                    >
 
                     <div class="control-buttons">
                         <button
@@ -111,6 +97,7 @@
                     <p id="fan-state" class="control-feedback">
                         Aguardando comando
                     </p>
+                    <p id="fan-details" class="control-feedback"></p>
                 </article>
 
                 <article class="control-card">
@@ -122,18 +109,6 @@
                             <p>Controle da renovação do ar</p>
                         </div>
                     </div>
-
-                    <label class="control-label" for="exhaust-id">
-                        ID do dispositivo
-                    </label>
-
-                    <input
-                        id="exhaust-id"
-                        class="control-input"
-                        type="number"
-                        min="1"
-                        value="1"
-                    >
 
                     <div class="control-buttons">
                         <button
@@ -158,6 +133,7 @@
                     <p id="exhaust-state" class="control-feedback">
                         Aguardando comando
                     </p>
+                    <p id="exhaust-details" class="control-feedback"></p>
                 </article>
 
             </section>

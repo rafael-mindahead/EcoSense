@@ -16,6 +16,8 @@ mime_types = {
 files = sorted(
     path for path in web_dir.rglob("*")
     if path.is_file() and path.suffix.lower() in mime_types
+    # web/web e uma copia duplicada; nao e servida pelo ESP32.
+    and path.relative_to(web_dir).parts[0] != "web"
 )
 
 lines = [

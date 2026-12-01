@@ -8,7 +8,7 @@
 <div class="app-container">
     <aside class="sidebar"><div class="logo-area"><div class="logo-icon" aria-hidden="true">ES</div><div><h1>EcoSense</h1><span>Monitoramento Ambiental</span></div></div><nav class="menu"></nav><div class="sidebar-footer"><p>Configuração dinâmica sem regravar firmware.</p></div></aside>
     <main class="main-content">
-        <header class="topbar"><div><h2>Configurações </h2><p>Altere leitura, Wi-Fi, integração MQTT e energia diretamente no ESP32.</p></div></header>
+        <header class="topbar"><div><h2>Configurações </h2><p>Altere leitura, Wi-Fi, integração MQTT, energia e firmware diretamente no ESP32. Tudo é salvo em NVS e sobrevive a reinício e OTA.</p></div></header>
         <p id="message" role="status" aria-live="polite"></p>
 
         <section class="content-grid">
@@ -30,6 +30,39 @@
             <article class="panel">
                 <div class="panel-header"><div><h3>Gerenciamento de energia</h3><p>Acione Light Sleep pela interface.</p></div></div>
                 <form id="sleep-form" class="form-grid"><div class="field"><label for="sleep-seconds">Duração (segundos)</label><input id="sleep-seconds" type="number" min="1" max="3600" value="10" required></div><button class="btn btn-primary">Entrar em Light Sleep</button></form>
+            </article>
+        </section>
+        <section class="content-grid">
+            <article class="panel">
+                <div class="panel-header"><div><h3>Atualização OTA</h3><p>Envie o <code>firmware.bin</code> gerado por <code>pio run</code> (em <code>esp32/.pio/build/esp32dev/</code>). O ESP grava na partição inativa, valida a imagem e reinicia.</p></div></div>
+                <dl class="info-grid" id="ota-info">
+                    <div><dt>Versão</dt><dd id="ota-version">--</dd></div>
+                    <div><dt>Build</dt><dd id="ota-build">--</dd></div>
+                    <div><dt>Partição em execução</dt><dd id="ota-running">--</dd></div>
+                    <div><dt>Próxima partição</dt><dd id="ota-next">--</dd></div>
+                    <div><dt>Espaço livre p/ firmware</dt><dd id="ota-free">--</dd></div>
+                    <div><dt>Último OTA</dt><dd id="ota-state">--</dd></div>
+                </dl>
+                <form id="ota-form" class="form-grid">
+                    <div class="field"><label for="ota-file">Arquivo .bin</label><input id="ota-file" type="file" accept=".bin" required></div>
+                    <div class="field"><label for="ota-password">Senha administrativa</label><input id="ota-password" type="password" autocomplete="current-password" required></div>
+                    <progress id="ota-progress" max="100" value="0" hidden></progress>
+                    <button class="btn btn-primary">Enviar firmware</button>
+                </form>
+            </article>
+            <article class="panel">
+                <div class="panel-header"><div><h3>Sistema</h3><p>Reinício e reset de fabrica exigem a senha administrativa (usuário <code>admin</code>).</p></div></div>
+                <dl class="info-grid">
+                    <div><dt>Boots registrados</dt><dd id="sys-boots">--</dd></div>
+                    <div><dt>Motivo do último reset</dt><dd id="sys-reset">--</dd></div>
+                    <div><dt>Relógio</dt><dd id="sys-time">--</dd></div>
+                    <div><dt>LittleFS</dt><dd id="sys-fs">--</dd></div>
+                </dl>
+                <form id="system-form" class="form-grid">
+                    <div class="field"><label for="admin-password">Senha administrativa</label><input id="admin-password" type="password" autocomplete="current-password" required></div>
+                    <button type="button" id="restart-button" class="btn btn-secondary">Reiniciar ESP32</button>
+                    <button type="button" id="reset-button" class="btn btn-danger">Reset de fábrica (NVS)</button>
+                </form>
             </article>
         </section>
     </main>

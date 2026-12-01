@@ -72,6 +72,22 @@ grep -q "ota_1" esp32/partitions_ota.csv
 
 echo "✅ Performance, logs, Wi-Fi, energia, OTA e front embarcado configurados"
 
+echo "→ Validando persistência de logs, OTA e configurações..."
+
+grep -q "LittleFS.begin" esp32/src/StorageService.cpp
+grep -q "FILE_APPEND" esp32/src/LogService.cpp
+grep -q "rotateUnlocked" esp32/src/LogService.cpp
+grep -q "ArduinoOTA.begin" esp32/src/OtaService.cpp
+grep -q "Update.end(true)" esp32/src/OtaService.cpp
+grep -q "/api/ota/status" esp32/src/WebServerService.cpp
+grep -q "requireAdmin" esp32/src/WebServerService.cpp
+grep -q "upload_protocol = espota" esp32/platformio.ini
+grep -q "preferences.begin" esp32/src/ConfigService.cpp
+grep -q "saveActuatorSettings" esp32/src/ConfigService.cpp
+grep -q "evaluateAutomatic" esp32/src/main.cpp
+
+echo "✅ Logs em flash, OTA (Web + ArduinoOTA) e configurações em NVS"
+
 echo "→ Validando autonomia do front..."
 
 if grep -R -nE 'localhost:8080|cdn\.jsdelivr\.net|/api/v1/' web --include='*.html' --include='*.js'; then

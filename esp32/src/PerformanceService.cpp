@@ -42,7 +42,7 @@ void PerformanceService::recordTiming(
 
     if (
         index == timingCount &&
-        timingCount < 8
+        timingCount < MAX_TIMINGS
     ) {
         timings[index].name =
             name;
@@ -50,7 +50,7 @@ void PerformanceService::recordTiming(
         timingCount++;
     }
 
-    if (index < 8) {
+    if (index < MAX_TIMINGS) {
         TimingMetric& metric =
             timings[index];
 

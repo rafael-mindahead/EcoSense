@@ -49,7 +49,8 @@ private:
 
     WifiService& wifi;
 
-    TimingMetric timings[8];
+    static constexpr size_t MAX_TIMINGS = 12;
+    TimingMetric timings[MAX_TIMINGS];
     TaskMetric tasks[8];
 
     size_t timingCount = 0;

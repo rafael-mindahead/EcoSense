@@ -27,8 +27,8 @@ Esta matriz descreve a arquitetura final do TDE, em que o ESP32 é o servidor pr
 | Gerenciamento de energia | Light Sleep acionável pela Web |
 | C/C++ | firmware PlatformIO/Arduino C++ |
 | GitHub público | repositório EcoSense |
-| Dois sensores mínimos | DHT22 + LDR; ENS160 + AHT21 planejado como sensor adicional |
-| Dois acionamentos previstos | fan + exhaust, ambos coolers 12 V comandados por drivers MOSFET D4184 |
+| Dois sensores mínimos | DHT22 (GPIO 4) + LDR (GPIO 22); ENS160 via I²C (SDA GPIO 32, SCL GPIO 33) como sensor adicional |
+| Dois acionamentos previstos | fan (GPIO 19) + exhaust (GPIO 21), ambos coolers 12 V comandados por drivers MOSFET D4184 |
 | MQTT opcional | integração externa sem ser dependência do servidor local |
 
 ## Hardware definido para a montagem
@@ -36,7 +36,7 @@ Esta matriz descreve a arquitetura final do TDE, em que o ESP32 é o servidor pr
 - ESP32 DevKit WROOM-32;
 - DHT22 / AM2302;
 - módulo LDR analógico;
-- ENS160 + AHT21 planejado para qualidade do ar;
+- ENS160 + AHT21 para qualidade do ar (firmware lê o ENS160);
 - 2x D4184 compatíveis com controle lógico de 3,3 V;
 - 2x coolers 12 V;
 - fonte externa 12 V / 2 A;
@@ -52,7 +52,7 @@ Os itens abaixo não podem ser considerados concluídos apenas por código:
 
 - sensores conectados e medindo valores reais;
 - ventilador e exaustor conectados aos dois D4184 e alimentados pela fonte externa;
-- integração do ENS160 + AHT21 caso seja mantido no escopo final;
+- ENS160 conectado e lendo AQI no hardware real;
 - montagem elétrica segura;
 - caixa física;
 - testes individuais dos sensores;
