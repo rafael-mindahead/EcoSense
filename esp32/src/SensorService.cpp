@@ -75,9 +75,9 @@ SensorSample SensorService::read()
         );
 
     sample.luminosity =
-        analogRead(
-            EcoSenseConfig::LDR_PIN
-        );
+    digitalRead(
+        EcoSenseConfig::LDR_PIN
+    );
 
     uint8_t aqi = 0;
 
